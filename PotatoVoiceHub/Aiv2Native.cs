@@ -6,9 +6,9 @@ using System.Text;
 namespace PotatoVoiceHub
 {
     /// <summary>
-    /// A.I.VOICE2 Editor 2.14系を操作するための相互運用層。
+    /// A.I.VOICE2 Editor 2.14系以降を操作するための相互運用層。
     ///
-    /// 2.14系のEditorはFlutter製で、トップレベルのFLUTTER_RUNNER_WIN32_WINDOWと
+    /// 2.14系以降のEditorはFlutter製で、トップレベルのFLUTTER_RUNNER_WIN32_WINDOWと
     /// 子のFLUTTERVIEWという構成になっている。FLUTTERVIEWはUI Automationの
     /// ネイティブプロバイダを公開しないためUIAツリーは空になるが、MSAA(IAccessible)
     /// には完全なセマンティクスツリーを出す。そのためここではMSAAを使う。
@@ -66,10 +66,12 @@ namespace PotatoVoiceHub
         // roleの文字列表現はロケールで英語/日本語に振れるので、判定は必ずこの数値で行う。
         public const int RoleGrouping = 20;     // ROLE_SYSTEM_GROUPING
         public const int RoleGraphic = 40;      // ROLE_SYSTEM_GRAPHIC
+        public const int RoleStaticText = 41;   // ROLE_SYSTEM_STATICTEXT
         public const int RoleEditText = 42;     // ROLE_SYSTEM_TEXT
         public const int RolePushButton = 43;   // ROLE_SYSTEM_PUSHBUTTON
 
         public const uint StateUnavailable = 0x00000001; // STATE_SYSTEM_UNAVAILABLE
+        public const uint StateExpanded = 0x00000200; // STATE_SYSTEM_EXPANDED
 
         /// <summary>
         /// MSAAツリーの1ノード。Accは生きている限り再利用でき、毎回の走査を省ける。
@@ -84,6 +86,8 @@ namespace PotatoVoiceHub
             public IAccessible Acc;
             public string Name;
             public int Role;
+            public int ParentRole;
+            public string ParentName;
         }
 
         public static IAccessible AccessibleFromWindow(IntPtr hwnd)
@@ -155,19 +159,19 @@ namespace PotatoVoiceHub
             var list = new List<Node>();
             var root = AccessibleFromWindow(hwnd);
             if (root == null) return list;
-            Walk(root, 0, maxDepth, list);
+            Walk(root, 0, maxDepth, -1, null, list);
             return list;
         }
 
-        static void Walk(IAccessible a, int depth, int maxDepth, List<Node> list)
+        static void Walk(IAccessible a, int depth, int maxDepth, int parentRole, string parentName, List<Node> list)
         {
-            var n = new Node { Acc = a };
+            var n = new Node { Acc = a, ParentRole = parentRole, ParentName = parentName };
             n.Name = GetName(a) ?? "";
             n.Role = GetRole(a);
             list.Add(n);
 
             if (depth >= maxDepth) return;
-            foreach (var k in Children(a)) Walk(k, depth + 1, maxDepth, list);
+            foreach (var k in Children(a)) Walk(k, depth + 1, maxDepth, n.Role, n.Name, list);
         }
 
         /// <summary>直接の子IAccessibleを返す。</summary>

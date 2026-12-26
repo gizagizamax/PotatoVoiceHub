@@ -8,7 +8,7 @@ namespace PotatoVoiceHub
     /// <summary>
     /// A.I.VOICE2 EditorのGUIを操作する。
     ///
-    /// 2.13以前はWPF製でUI Automationから触れたが、2.14系はFlutter製に変わり
+    /// 2.13以前はWPF製でUI Automationから触れたが、2.14系以降はFlutter製に変わり
     /// UIAツリーが空になった(FindAll(Descendants)が0件)。そのためUIAではなく
     /// MSAA(IAccessible)でツリーを読み、テキストはWM_CHARで投入する。
     /// この方式ならSetForegroundWindow/SendKeysが不要で、フォアグラウンドを奪わない。
@@ -163,7 +163,7 @@ namespace PotatoVoiceHub
         /// <summary>
         /// 操作可能かどうかを、駄目ならその理由つきで返す。
         ///
-        /// この実装はEditor 2.14系(Flutter製)の画面構成を前提にしている。
+        /// この実装はEditor 2.14系以降(Flutter製)の画面構成を前提にしている。
         /// 構成の違うバージョンでは要素を引き当てられずElementsNotFoundになるが、
         /// それを黙って握り潰すと利用者からは「何も起きない」ようにしか見えない。
         /// 呼び出し側でログに出せるよう理由を返す。
@@ -220,14 +220,26 @@ namespace PotatoVoiceHub
                     else if (cacheWrite == null && node.Name == NameWrite) cacheWrite = node.Acc;
                     else if (cacheVoiceEffectTab == null && node.Name == NameTabVoiceEffect) cacheVoiceEffectTab = node.Acc;
                 }
-                else if (node.Role == Aiv2Native.RoleEditText)
+                else if (IsSerifBox(node))
                 {
-                    // nameが空のものがセリフ入力欄。nameを持つ方はキャラクター検索欄
-                    if (cacheSerif == null && string.IsNullOrEmpty(node.Name)) cacheSerif = node.Acc;
+                    if (cacheSerif == null) cacheSerif = node.Acc;
                 }
             }
 
             if (cachePlay != null) hasSeenElements = true;
+        }
+
+        /// <summary>
+        /// セリフ入力欄か。nameが空のeditable text(42)かつ親がキャラクターのgraphic(40)。
+        /// 2.15系の音声効果タブにはnameが空の数値入力欄(親はgrouping(20))が複数あり、
+        /// 再生中にセリフ入力欄が一時的にstatic text(41)へ変わったタイミングで走査すると
+        /// 数値入力欄を誤って拾ってしまうため、親のroleで区別する。
+        /// </summary>
+        static bool IsSerifBox(Aiv2Native.Node node)
+        {
+            return node.Role == Aiv2Native.RoleEditText
+                && string.IsNullOrEmpty(node.Name)
+                && node.ParentRole == Aiv2Native.RoleGraphic;
         }
 
         /// <summary>キャッシュが今も同じボタンを指しているか確かめ、駄目なら走査し直す。</summary>
@@ -254,8 +266,8 @@ namespace PotatoVoiceHub
         }
 
         /// <summary>
-        /// セリフ入力欄。role=ROLE_SYSTEM_TEXTかつnameが空という条件で引き当てる。
-        /// nameを持つ編集可能テキストはキャラクター検索欄なので除外される。
+        /// セリフ入力欄。新規取得時はIsSerifBox()で親がgraphic(40)であることも確認する。
+        /// キャッシュ再利用時は毎回の親COM問い合わせを避けるため、nameが空でrole=42のみ確認する。
         /// </summary>
         Aiv2Native.IAccessible FindSerifBox()
         {
@@ -1003,23 +1015,18 @@ namespace PotatoVoiceHub
 
         /// <summary>
         /// 今テキストブロックに割り当たっているキャラクター名。取得できない場合はnull。
-        /// ブロック行のグラフィックがセリフ入力欄の親なので、先行順では直前に現れる。
+        /// セリフ入力欄の親名をツリー走査時に取得した値から返す。
         /// </summary>
         public string GetCurrentVoicePresetName()
         {
             var view = GetViewHandle();
             if (view == IntPtr.Zero) return null;
 
-            string lastGraphicName = null;
             foreach (var node in Aiv2Native.Dump(view, MaxTreeDepth))
             {
-                if (node.Role == Aiv2Native.RoleGraphic)
+                if (IsSerifBox(node))
                 {
-                    lastGraphicName = node.Name;
-                }
-                else if (node.Role == Aiv2Native.RoleEditText && string.IsNullOrEmpty(node.Name))
-                {
-                    return lastGraphicName == null ? null : Flatten(lastGraphicName);
+                    return node.ParentName == null ? null : Flatten(node.ParentName);
                 }
             }
             return null;
@@ -1043,21 +1050,30 @@ namespace PotatoVoiceHub
 
             lock (sync)
             {
+                var view = GetViewHandle();
+                if (view == IntPtr.Zero) return false;
+
                 var names = GetVoicePresetNames();
                 int index = IndexOfPreset(names, presetName);
                 if (index < 0 || index >= MaxAssignableCharacters) return false;
 
                 // 既に割り当たっているなら触らない。メニューを3段たどると2秒近くかかるうえ、
                 // 棒読みちゃんは1行ごとにpresetを送ってくる
-                if (GetCurrentVoicePresetName() == FirstSegment(names[index])) return true;
+                if (IsCurrentPreset(names[index], GetCurrentVoicePresetName())) return true;
 
-                if (!InvokeMenuItem(NameMenuCharacter)) return false;
-
-                if (!InvokeMenuItem(NameMenuAssign) ||
-                    !InvokeMenuItem((index + 1) + NameMenuNthCharacterSuffix))
+                if (!OpenMenuItem(view, NameMenuCharacter) ||
+                    !OpenMenuItem(view, NameMenuAssign) ||
+                    !InvokeMenuItem(view, (index + 1) + NameMenuNthCharacterSuffix))
                 {
-                    // 開いたままだと以降の操作を全部食われるので必ず閉じる
-                    CloseMenu();
+                    CloseMenu(view);
+                    return false;
+                }
+
+                // 2.15系では閉じた後もサブノードがツリーに残る場合があるため、
+                // 押下受付だけで成功扱いせず実際の割り当てを1度確認する
+                if (!IsCurrentPreset(names[index], GetCurrentVoicePresetName()))
+                {
+                    CloseMenu(view);
                     return false;
                 }
                 return true;
@@ -1087,37 +1103,83 @@ namespace PotatoVoiceHub
             return displayName.Replace(NameSeparator, "/") == wanted;
         }
 
+        static bool IsCurrentPreset(string listDisplayName, string currentName)
+        {
+            return !string.IsNullOrEmpty(currentName) && MatchesPreset(listDisplayName, currentName);
+        }
+
+        /// <summary>メニュー項目として扱うrole。2.14系はpush button(43)、2.15系はstatic text(41)。</summary>
+        static bool IsMenuItemRole(int role)
+        {
+            return role == Aiv2Native.RolePushButton || role == Aiv2Native.RoleStaticText;
+        }
+
         /// <summary>
-        /// メニュー項目を名前で引き当てて押す。
+        /// メニュー項目を名前で引き当てる。
         /// 項目名は「1番目のキャラクター / Ctrl+1」のようにショートカットが続くので、
         /// 先頭部分だけで照合する。
         /// </summary>
-        bool InvokeMenuItem(string itemName)
+        static Aiv2Native.Node FindMenuItem(IntPtr view, string itemName)
         {
-            var view = GetViewHandle();
-            if (view == IntPtr.Zero) return false;
-
             foreach (var node in Aiv2Native.Dump(view, MaxTreeDepth))
             {
-                if (node.Role != Aiv2Native.RolePushButton) continue;
-                if (FirstSegment(Flatten(node.Name)) != itemName) continue;
-
-                if (!Aiv2Native.DoDefaultAction(node.Acc)) return false;
-                Thread.Sleep(MenuSettleMs);
-                return true;
+                if (!IsMenuItemRole(node.Role)) continue;
+                if (FirstSegment(Flatten(node.Name)) == itemName) return node;
             }
-            return false;
+            return null;
         }
 
-        /// <summary>開いてしまったメニューをEscapeで閉じる。</summary>
-        void CloseMenu()
+        /// <summary>
+        /// サブメニューを開く。2.15系(static text)のメニューは押すたびに開閉がトグルするため、
+        /// 既にEXPANDEDなら押さず維持し、状態を読めない場合は閉じていると誤認せず失敗させる。
+        /// </summary>
+        bool OpenMenuItem(IntPtr view, string itemName)
         {
-            var view = GetViewHandle();
-            if (view == IntPtr.Zero) return;
+            var node = FindMenuItem(view, itemName);
+            if (node == null) return false;
 
+            if (node.Role == Aiv2Native.RoleStaticText)
+            {
+                uint state;
+                if (!Aiv2Native.TryGetState(node.Acc, out state)) return false;
+                if ((state & Aiv2Native.StateExpanded) != 0) return true;
+            }
+
+            if (!Aiv2Native.DoDefaultAction(node.Acc)) return false;
+            Thread.Sleep(MenuSettleMs);
+            return true;
+        }
+
+        bool InvokeMenuItem(IntPtr view, string itemName)
+        {
+            var node = FindMenuItem(view, itemName);
+            if (node == null) return false;
+
+            if (!Aiv2Native.DoDefaultAction(node.Acc)) return false;
+            Thread.Sleep(MenuSettleMs);
+            return true;
+        }
+
+        /// <summary>
+        /// 開いたメニューを閉じる試みを行う。
+        /// 2.14系向けにEscapeを送ったうえで、2.15系ではEscapeで閉じないため
+        /// 最上段が展開中のままならもう一度押して折りたたむ。
+        /// </summary>
+        void CloseMenu(IntPtr view)
+        {
             // 階層ぶん押す。閉じ切っていてもEscapeは無害
             Aiv2Native.PostKey(view, Aiv2Native.VK_ESCAPE, 3);
             Thread.Sleep(MenuSettleMs);
+
+            var menu = FindMenuItem(view, NameMenuCharacter);
+            if (menu == null) return;
+
+            uint state;
+            if (Aiv2Native.TryGetState(menu.Acc, out state) && (state & Aiv2Native.StateExpanded) != 0)
+            {
+                Aiv2Native.DoDefaultAction(menu.Acc);
+                Thread.Sleep(MenuSettleMs);
+            }
         }
 
         // ---------------------------------------------------------------

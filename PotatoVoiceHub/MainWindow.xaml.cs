@@ -373,7 +373,7 @@ namespace PotatoVoiceHub
 
                 case Aiv2EditorElem.Availability.ElementsNotFound:
                     WriteLog("A.I.VOICE2 Editor の画面を認識できないため、操作できません。"
-                        + "動作を確認しているのは Editor 2.14 系です。");
+                        + "動作を確認しているのは Editor 2.14.1 / 2.15.1 です。");
                     break;
             }
         }
@@ -389,7 +389,7 @@ namespace PotatoVoiceHub
             if (string.IsNullOrEmpty(text)) return "";
 
             // WM_CHARで直接投入するようになったので、SendKeysのメタ文字({}~+^%()")を
-            // 落とす必要は無くなった。改行は\nに揃えるだけでそのまま通る。
+            // 落とす必要は無くなった。改行コードは\nに揃える(Editor側で改行が入らない既知制限あり)。
             var sanitized = text.Replace("\r\n", "\n").Replace("\r", "\n");
 
             if (IsAiv2KeepPunctuation())

@@ -661,6 +661,20 @@ namespace PotatoVoiceHub
             cbAiv2KeepPunctuation.IsChecked =
                 bool.TryParse(option.aiv2KeepPunctuation, out keepPunctuation) && keepPunctuation;
             option.aiv2KeepPunctuation = cbAiv2KeepPunctuation.IsChecked.ToString();
+
+            int playWaitBaseMs;
+            txtAiv2PlayWaitBaseMs.Text =
+                int.TryParse(option.aiv2PlayWaitBaseMs, out playWaitBaseMs) && playWaitBaseMs >= 0
+                ? playWaitBaseMs.ToString()
+                : DefaultAiv2PlayWaitBaseMs.ToString();
+            option.aiv2PlayWaitBaseMs = txtAiv2PlayWaitBaseMs.Text;
+
+            int playWaitPerCharMs;
+            txtAiv2PlayWaitPerCharMs.Text =
+                int.TryParse(option.aiv2PlayWaitPerCharMs, out playWaitPerCharMs) && playWaitPerCharMs >= 0
+                ? playWaitPerCharMs.ToString()
+                : DefaultAiv2PlayWaitPerCharMs.ToString();
+            option.aiv2PlayWaitPerCharMs = txtAiv2PlayWaitPerCharMs.Text;
             saveOption();
         }
 
@@ -686,6 +700,26 @@ namespace PotatoVoiceHub
             {
                 option.aiv2SendKeysSleep = "1000";
             }
+            saveOption();
+        }
+
+        private void txtAiv2PlayWaitBaseMs_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            int ms;
+            option.aiv2PlayWaitBaseMs =
+                int.TryParse(txtAiv2PlayWaitBaseMs.Text, out ms) && ms >= 0
+                ? ms.ToString()
+                : DefaultAiv2PlayWaitBaseMs.ToString();
+            saveOption();
+        }
+
+        private void txtAiv2PlayWaitPerCharMs_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            int ms;
+            option.aiv2PlayWaitPerCharMs =
+                int.TryParse(txtAiv2PlayWaitPerCharMs.Text, out ms) && ms >= 0
+                ? ms.ToString()
+                : DefaultAiv2PlayWaitPerCharMs.ToString();
             saveOption();
         }
 
@@ -770,6 +804,9 @@ namespace PotatoVoiceHub
             }
         }
 
+        // セリフ投入後、再生開始前に待つ時間の既定値(ms)
+        const int DefaultAiv2PlayWaitBaseMs = 600;
+        const int DefaultAiv2PlayWaitPerCharMs = 3;
         // 再生開始(再生→停止の切り替わり)を待つ上限
         const int Aiv2PlayStartTimeoutMs = 3000;
         // 1文の読み上げ終了を待つ上限
@@ -793,6 +830,20 @@ namespace PotatoVoiceHub
         {
             int ms;
             return int.TryParse(option.aiv2SendKeysSleep, out ms) && ms > 0 ? ms : 1000;
+        }
+
+        private int GetAiv2PlayWaitBaseMs()
+        {
+            int ms;
+            return int.TryParse(option.aiv2PlayWaitBaseMs, out ms) && ms >= 0
+                ? ms : DefaultAiv2PlayWaitBaseMs;
+        }
+
+        private int GetAiv2PlayWaitPerCharMs()
+        {
+            int ms;
+            return int.TryParse(option.aiv2PlayWaitPerCharMs, out ms) && ms >= 0
+                ? ms : DefaultAiv2PlayWaitPerCharMs;
         }
 
         private int GetAiv2DelCount()
@@ -875,6 +926,9 @@ namespace PotatoVoiceHub
 
         private bool PlayAiv2(string text)
         {
+            int playWaitBaseMs = GetAiv2PlayWaitBaseMs();
+            int playWaitPerCharMs = GetAiv2PlayWaitPerCharMs();
+
             if (IsAiv2KeepPunctuation())
             {
                 // 句読点を残すと再生ボタンは「現在の文」しか読まないので、
@@ -884,6 +938,7 @@ namespace PotatoVoiceHub
                 Aiv2EditorElem.SetTextResult textResult;
                 var result = aiv2EditorElem.PlayAllSentences(text,
                     GetAiv2TextStallMs(), GetAiv2DelCount(),
+                    playWaitBaseMs, playWaitPerCharMs,
                     Aiv2PlayStartTimeoutMs, Aiv2PlayFinishTimeoutMs, Aiv2PlayAllTimeoutMs,
                     out textResult);
 
@@ -906,6 +961,12 @@ namespace PotatoVoiceHub
             if (!Aiv2EditorElem.HasSomethingToSpeak(text)) return true;
 
             if (!SetTextAiv2(text)) return false;
+
+            var playWaitMs = Aiv2EditorElem.CalcPlayWaitMs(text.Length, playWaitBaseMs, playWaitPerCharMs);
+            if (playWaitMs > 0)
+            {
+                Thread.Sleep(playWaitMs);
+            }
 
             // 停止ボタンに変わる前に次のメッセージが来ると、セリフを上書きした上で
             // 停止ボタンを押してしまうので、再生が始まるまで待つ

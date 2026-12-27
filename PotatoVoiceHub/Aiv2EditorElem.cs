@@ -880,6 +880,33 @@ namespace PotatoVoiceHub
             Timeout,
         }
 
+        public const int MaxPlayWaitMs = 30000;
+
+        /// <summary>再生開始前の追加待機時間を算出し、0〜MaxPlayWaitMsに丸める。</summary>
+        public static int CalcPlayWaitMs(int textLength, int baseWaitMs, int perCharWaitMs)
+        {
+            long len = Math.Max(0, textLength);
+            long baseMs = Math.Max(0, baseWaitMs);
+            long perCharMs = Math.Max(0, perCharWaitMs);
+            long total;
+            try
+            {
+                total = checked(baseMs + len * perCharMs);
+            }
+            catch (OverflowException)
+            {
+                return MaxPlayWaitMs;
+            }
+
+            if (total <= 0) return 0;
+            if (total > MaxPlayWaitMs) return MaxPlayWaitMs;
+            return (int)total;
+        }
+
+        /// <param name="textResult">
+        /// 反映に失敗した文の詳細。TextFailedのときだけ意味がある。
+        /// 失敗の切り分けにはこれが要るので、戻り値だけでは足りない。
+        /// </param>
         /// <summary>
         /// 句読点を残したまま全文を読ませる。1文ずつ入力欄へ入れては再生し、
         /// 終わるまで待って次の文へ進む。
@@ -905,11 +932,15 @@ namespace PotatoVoiceHub
         /// 途中で抜けても、入力欄に半端な文が残るだけでEditorは壊れない。
         /// 位置を動かしていないので、次の要求はそのまま処理できる。
         /// </summary>
-        /// <param name="textResult">
-        /// 反映に失敗した文の詳細。TextFailedのときだけ意味がある。
-        /// 失敗の切り分けにはこれが要るので、戻り値だけでは足りない。
-        /// </param>
         public PlayAllResult PlayAllSentences(string text, int textStallTimeoutMs, int extraKeys,
+            int startTimeoutMs, int playTimeoutMs, int totalTimeoutMs, out SetTextResult textResult)
+        {
+            return PlayAllSentences(text, textStallTimeoutMs, extraKeys,
+                0, 0, startTimeoutMs, playTimeoutMs, totalTimeoutMs, out textResult);
+        }
+
+        public PlayAllResult PlayAllSentences(string text, int textStallTimeoutMs, int extraKeys,
+            int playWaitBaseMs, int playWaitPerCharMs,
             int startTimeoutMs, int playTimeoutMs, int totalTimeoutMs, out SetTextResult textResult)
         {
             var elapsed = Stopwatch.StartNew();
@@ -929,6 +960,15 @@ namespace PotatoVoiceHub
                 {
                     return totalTimeoutMs - (int)elapsed.ElapsedMilliseconds <= 0
                         ? PlayAllResult.Timeout : PlayAllResult.TextFailed;
+                }
+
+                var playWaitMs = CalcPlayWaitMs(sentence.Length, playWaitBaseMs, playWaitPerCharMs);
+                if (playWaitMs > 0)
+                {
+                    var waitRemaining = totalTimeoutMs - (int)elapsed.ElapsedMilliseconds;
+                    if (waitRemaining <= playWaitMs) return PlayAllResult.Timeout;
+                    Thread.Sleep(playWaitMs);
+                    if (totalTimeoutMs - (int)elapsed.ElapsedMilliseconds <= 0) return PlayAllResult.Timeout;
                 }
 
                 // StartPlayは締切に掛かった場合も押せなかった場合もfalseなので、

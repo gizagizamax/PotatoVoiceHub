@@ -18,5 +18,13 @@
 
         /// <summary>A.I.VOICE2で句読点を残したまま、文ごとに再生するかどうか。</summary>
         public string aiv2KeepPunctuation;
+
+        /// <summary>A.I.VOICE2でセリフ投入後、再生開始前に待つ基本時間(ms)。
+        /// Editor 2.15系で直前の文が再生される現象の回避用。</summary>
+        public string aiv2PlayWaitBaseMs;
+
+        /// <summary>A.I.VOICE2で再生開始前の待機時間に1文字あたりで上乗せする時間(ms)。
+        /// 基本時間と両方0なら待機なし、これだけ0なら固定待機になる。</summary>
+        public string aiv2PlayWaitPerCharMs;
     }
 }

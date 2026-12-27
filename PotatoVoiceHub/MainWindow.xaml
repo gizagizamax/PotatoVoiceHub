@@ -57,6 +57,16 @@
                                 </StackPanel>
                                 <Border Height="1" Background="#FF616161"/>
                                 <StackPanel Margin="0,5,0,10">
+                                    <Label Content="セリフ投入後、再生前に待つ基本時間(ミリ秒)" Margin="0,0,0,0"/>
+                                    <TextBox x:Name="txtAiv2PlayWaitBaseMs" Text="" TextChanged="txtAiv2PlayWaitBaseMs_TextChanged"/>
+                                    <Label Content="1文字あたりの追加待機時間(ミリ秒)" Margin="0,5,0,0"/>
+                                    <TextBox x:Name="txtAiv2PlayWaitPerCharMs" Text="" TextChanged="txtAiv2PlayWaitPerCharMs_TextChanged"/>
+                                    <Label Content="Editor 2.15系で直前のセリフが再生されるのを避けるための待機です。" Margin="0,0,0,0"/>
+                                    <Label Content="基本時間 + 文字数 × 1文字あたり追加時間 を再生前に待ちます。" Margin="0,-10,0,0"/>
+                                    <Label Content="両方「0」で待機なし、追加時間だけ「0」で固定待機になります。" Margin="0,-10,0,0"/>
+                                </StackPanel>
+                                <Border Height="1" Background="#FF616161"/>
+                                <StackPanel Margin="0,5,0,10">
                                     <CheckBox x:Name="cbAiv2KeepPunctuation" Checked="cbAiv2KeepPunctuation_Checked" Unchecked="cbAiv2KeepPunctuation_Unchecked">句読点を残して読み上げる</CheckBox>
                                     <Label Content="A.I.VOICE2の再生ボタンは「現在の文」しか読まないため、通常は" Margin="0,0,0,0"/>
                                     <Label Content="「。」「？」「！」(半角も同様)をカンマに置換して1文にまとめています。" Margin="0,-10,0,0"/>
